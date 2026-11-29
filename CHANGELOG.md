@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. The same notes appear in the app under More → Updates.
 
+## 1.3.1 (2026-11-29)
+
+Fixes the update check. It now compares with the version the app is running, so an update that's already on disk tells you to restart instead of saying you're up to date. Check now confirms when it has run.
+
 ## 1.3.0 (2026-11-29)
 
 Remove devices that have been offline for a while (off by default)
