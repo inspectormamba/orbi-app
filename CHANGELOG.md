@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. The same notes appear in the app under More → Updates.
 
+## 1.3.2 (2026-11-29)
+
+Git copies now keep up with releases by themselves. A copy cloned with git (this PC and the Mac) checks about twice a day for a newer signed release, checks it against the release key, and installs it and restarts. Turning updates off stops it. A copy with local changes is left alone.
+
 ## 1.3.1 (2026-11-29)
 
 Fixes the update check. It now compares with the version the app is running, so an update that's already on disk tells you to restart instead of saying you're up to date. Check now confirms when it has run.
