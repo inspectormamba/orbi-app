@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. The same notes appear in the app under More → Updates.
 
+## 1.3.0 (2026-11-29)
+
+Remove devices that have been offline for a while (off by default)
+Under More → App → Monitoring, turn on Remove devices that have been offline for a while and pick 30, 60, 90 or 180 days. Each removal is logged in the activity log. Devices you blocked by hand, never-blocked devices, and devices being blocked on the router right now are kept. A removed device that comes back is treated as new.
+
 ## 1.2.9 (2026-11-26)
 
 ### Easier to find your way around
