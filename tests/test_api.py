@@ -122,6 +122,10 @@ def test_controls_and_settings(client, monitor):
     assert client.patch("/api/settings", json={"speedtest_daily_at": "7pm"}).status_code == 400
     s = client.patch("/api/settings", json={"scan_interval": 5, "speedtest_daily_at": ""}).json()
     assert s["scan_interval"] == 60 and s["speedtest_daily_at"] == ""
+    assert s["forget_stale_devices_days"] == 0  # off by default
+    assert client.patch("/api/settings", json={"forget_stale_devices_days": -5}).status_code == 400
+    assert client.patch("/api/settings", json={"forget_stale_devices_days": 90}).json()["forget_stale_devices_days"] == 90
+    assert client.patch("/api/settings", json={"forget_stale_devices_days": 0}).json()["forget_stale_devices_days"] == 0
     assert client.post("/api/settings/pin", json={"current": "nope", "new": "1234567"}).status_code == 401
     assert client.post("/api/settings/pin", json={"current": "246810", "new": "1357911"}).status_code == 200
     assert client.get("/api/status").status_code == 200  # this device got a fresh session

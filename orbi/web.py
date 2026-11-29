@@ -93,6 +93,7 @@ class SettingsPatch(BaseModel):
     mute_new_device_macs: list[str] | None = None
     router_host: str | None = None
     check_updates: bool | None = None
+    forget_stale_devices_days: int | None = None  # 0 = off
 
 
 class PasswordBody(BaseModel):
@@ -786,12 +787,14 @@ def create_app(monitor: Monitor) -> FastAPI:
         s = config.load()
         return {k: s[k] for k in ("router_host", "health_interval", "scan_interval", "speedtest_daily_at", "alert_new_devices",
                                    "alert_admin_login_failures", "block_pin_attackers", "mute_new_device_macs", "port", "check_updates",
-                                   "phone_https", "allowed_login_ips")} | {
+                                   "phone_https", "allowed_login_ips", "forget_stale_devices_days")} | {
             "router_configured": bool(s["router_password_enc"])}
 
     @app.patch("/api/settings")
     def patch_settings(body: SettingsPatch, request: Request):
         patch = {k: v for k, v in body.model_dump().items() if v is not None}
+        if "forget_stale_devices_days" in patch and not 0 <= patch["forget_stale_devices_days"] <= 3650:
+            raise HTTPException(400, "Remove-after days must be 0 (off) to 3650")
         if "allowed_login_ips" in patch:
             nets = []
             for raw in patch["allowed_login_ips"]:

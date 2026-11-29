@@ -445,3 +445,40 @@ def test_outage_still_going_at_restart_is_carried_on(monitor, monkeypatch):
     monitor.check_health()
     ev = monitor.store.one("SELECT * FROM events WHERE id=?", (eid,))
     assert ev["end_ts"] and "Back after" in ev["detail"] and monitor.state["outage_id"] is None
+
+
+def _add_device(m, mac, last_seen, online=0, manual_block=0, alias=""):
+    m.store.x("INSERT INTO devices(mac,router_name,alias,first_seen,last_seen,online,manual_block) VALUES(?,?,?,?,?,?,?)",
+              (mac, f"dev-{mac[-2:]}", alias, last_seen, last_seen, online, manual_block))
+
+
+def test_forget_stale_devices_removes_only_old_unprotected_offline(monitor, tmp_config):
+    from orbi import config
+    config.save({"forget_stale_devices_days": 60})
+    now = time.time()
+    old = now - 61 * 86400
+    recent = now - 10 * 86400
+    _add_device(monitor, "AA:00:00:00:00:01", old, alias="Old TV")          # goes
+    _add_device(monitor, "AA:00:00:00:00:02", recent)                       # too recent: stays
+    _add_device(monitor, "AA:00:00:00:00:03", old, online=1)                # online: stays
+    _add_device(monitor, "AA:00:00:00:00:04", old, manual_block=1)          # blocked by hand: stays
+    _add_device(monitor, "AA:00:00:00:00:05", old)                          # never-blocked list: stays
+    config.save({"protected_macs": ["AA:00:00:00:00:05"]})
+    _add_device(monitor, "AA:00:00:00:00:06", old)                          # blocked on router now: stays
+    monitor.store.x("INSERT INTO applied_blocks(mac,reason,since) VALUES(?,?,?)", ("AA:00:00:00:00:06", "x", now))
+
+    assert monitor.forget_stale_devices(now=now) == 1
+    left = {r["mac"] for r in monitor.store.q("SELECT mac FROM devices")}
+    assert "AA:00:00:00:00:01" not in left
+    assert left >= {"AA:00:00:00:00:02", "AA:00:00:00:00:03", "AA:00:00:00:00:04",
+                    "AA:00:00:00:00:05", "AA:00:00:00:00:06"}
+    ev = monitor.store.q("SELECT * FROM events WHERE kind='device'")
+    assert len(ev) == 1 and "Old TV" in ev[0]["title"] and "removed after 60 days" in ev[0]["detail"]
+
+
+def test_forget_stale_devices_off_when_zero(monitor, tmp_config):
+    from orbi import config
+    config.save({"forget_stale_devices_days": 0})
+    _add_device(monitor, "AA:00:00:00:00:01", time.time() - 999 * 86400)
+    assert monitor.forget_stale_devices() == 0
+    assert monitor.store.one("SELECT COUNT(*) AS n FROM devices")["n"] == 1

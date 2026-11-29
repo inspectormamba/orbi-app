@@ -962,15 +962,22 @@ function monitoringCard(settings) {
   const scan = h("select", {}, ...[[60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([v, l]) => h("option", { value: v, selected: settings.scan_interval === v }, l)));
   const newDev = h("input", { type: "checkbox", checked: settings.alert_new_devices });
   const adminFail = h("input", { type: "checkbox", checked: settings.alert_admin_login_failures });
+  const forgetOn = h("input", { type: "checkbox", checked: Number(settings.forget_stale_devices_days) > 0 });
+  const forgetSel = h("select", {}, ...[[30, "30 days"], [60, "60 days"], [90, "90 days"], [180, "180 days"]].map(([v, l]) =>
+    h("option", { value: v, selected: (Number(settings.forget_stale_devices_days) || 60) === v }, l)));
+  const forgetDays = () => (forgetOn.checked ? Number(forgetSel.value) : 0);
   return h("section", { class: "card form" }, h("h2", {}, "Monitoring"),
     h("label", { class: "field" }, "Check internet every", health),
     h("label", { class: "field" }, "Scan devices & satellites every", scan),
     h("label", { class: "field" }, "Daily speed test at (clear to turn off)", speedAt),
     h("label", { class: "switch" }, "Alert me about new devices", newDev),
     h("label", { class: "switch" }, "Alert me about failed router sign-ins", adminFail),
+    h("label", { class: "switch" }, "Remove devices that have been offline for a while", forgetOn),
+    h("label", { class: "field" }, "Remove after", forgetSel),
+    h("div", { class: "muted small" }, "Removed devices leave the list and their profile and name are lost. A device that comes back is treated as new: default profile, and held if hold-new-devices is on. Devices you blocked by hand, never-blocked devices and devices being blocked right now are kept."),
     h("button", { class: "btn primary", onclick: (e) => act(e.currentTarget, () => api("/api/settings", { method: "PATCH", body: {
       health_interval: Number(health.value), scan_interval: Number(scan.value), speedtest_daily_at: speedAt.value,
-      alert_new_devices: newDev.checked, alert_admin_login_failures: adminFail.checked } }), "Settings saved") }, "Save"));
+      alert_new_devices: newDev.checked, alert_admin_login_failures: adminFail.checked, forget_stale_devices_days: forgetDays() } }), "Settings saved") }, "Save"));
 }
 
 // ---------- app updates ----------

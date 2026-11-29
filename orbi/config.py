@@ -29,6 +29,7 @@ DEFAULTS = {
     "mute_new_device_macs": [],  # MACs whose new-device joins are still recorded but raise no notification
     "log_interval": 600,  # seconds between router-log reads (each is a short admin login)
     "default_profile_id": None,  # profile followed by devices that aren't in one (incl. brand-new devices)
+    "forget_stale_devices_days": 0,  # off by default; when set, a device offline this many days is removed from the list
     "hold_new_devices": False,  # block never-seen devices until a parent approves them
     "protected_macs": [],  # never blocked (this PC is added automatically)
     "check_updates": True,  # look for new versions on GitHub twice a day (installing always needs a click)
