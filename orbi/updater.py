@@ -256,6 +256,80 @@ def _launch_helper(data_dir: Path, bak: Path, port: int, req_changed: bool):
                                req_changed=req_changed, version=version)
 
 
+# ---- git checkouts: follow the signed release tags ----
+
+def _git(*args, text: bool = True, repo: Path | None = None):
+    r = subprocess.run(["git", *args], cwd=repo or ROOT, capture_output=True, timeout=300,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode:
+        raise UpdateError(f"git {args[0]} failed: {r.stderr.decode(errors='replace').strip()[:300]}")
+    return r.stdout.decode().strip() if text else r.stdout
+
+
+def tag_tree_files(tag: str, repo: Path | None = None) -> dict[str, bytes]:
+    """Every file in the tag's tree exactly as stored in git (what the release signature covers)."""
+    files = {}
+    for entry in _git("ls-tree", "-r", "-z", tag, text=False, repo=repo).split(b"\0"):
+        if not entry:
+            continue
+        meta, path = entry.split(b"\t", 1)
+        mode, kind, sha = meta.decode().split()
+        if kind != "blob" or mode == "120000":
+            raise UpdateError(f"Unsupported entry in {tag} (symlink or submodule): {path.decode()}")
+        files[path.decode()] = _git("cat-file", "blob", sha, text=False, repo=repo)
+    return files
+
+
+def sync_signed_tag(data_dir: Path, port: int, launch_helper=None) -> dict | None:
+    """For a git checkout: moves main to the newest signed vX.Y.Z tag on origin/main, if it's newer than the
+    running version, then restarts the app. Same checks as apply(): the tag must carry a signature of exactly
+    the tag's files, made with the key built into this app. Returns what was installed, or None."""
+    if not is_git_checkout():
+        raise UpdateError("Not a git checkout")
+    _git("fetch", "--quiet", "--tags", "origin", "main")
+    tags = [t for t in _git("tag", "-l", "v*").split() if parse(t)]
+    if not tags:
+        return None
+    tag = max(tags, key=parse)
+    version = tag[1:]
+    if parse(version) <= parse(RUNNING):
+        return None
+    if _git("status", "--porcelain"):
+        raise UpdateError("This checkout has local changes, so it isn't synced. Commit or stash them.")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", tag, "origin/main"], cwd=ROOT, capture_output=True).returncode:
+        raise UpdateError(f"{tag} isn't on origin/main, so it won't be installed")
+    new_root = data_dir / "update" / "new"
+    if new_root.exists():
+        shutil.rmtree(new_root)
+    for rel, data in tag_tree_files(tag).items():
+        target = (new_root / rel).resolve()
+        if not str(target).startswith(str(new_root.resolve()) + os.sep):
+            raise UpdateError(f"Unsafe path in {tag}: {rel}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    verify_release(new_root, version, _git("tag", "-l", "--format=%(contents)", tag))
+    work = data_dir / "update"
+    bak = work / "backup"
+    backup(bak)
+    old_head = _git("rev-parse", "HEAD")
+    req = lambda root: (root / "requirements.txt").read_text("utf-8").split()
+    req_changed = req(new_root) != req(ROOT)
+    log.info("syncing %s -> %s", RUNNING, version)
+    _git("checkout", "-q", "main")
+    _git("merge", "--ff-only", "-q", tag)  # refuses unless main is an ancestor of the tag: nothing is rewritten
+    try:
+        if req_changed:
+            _pip_install(ROOT)
+    except Exception:
+        log.exception("dependency install failed; restoring the previous commit")
+        _git("reset", "-q", "--hard", old_head)
+        raise
+    pending = {"from": RUNNING, "to": version, "ts": time.time()}
+    (data_dir / "update-pending.json").write_text(json.dumps(pending), "utf-8")
+    (launch_helper or _launch_helper)(data_dir, bak, port, req_changed)
+    return pending
+
+
 def record_result(store, data_dir: Path) -> tuple[str, str] | None:
     """Called at startup: logs how the last update went. Returns a (title, message) to notify, if any."""
     pending_f, result_f = data_dir / "update-pending.json", data_dir / "update-result.json"

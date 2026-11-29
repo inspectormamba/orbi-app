@@ -6,6 +6,7 @@ supervisor if it ever dies, so one bad router response can't stop monitoring.
 import contextvars
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -1868,6 +1869,23 @@ class Monitor:
         except Exception:
             log.exception("firmware check failed")
         self.check_updates()
+        if updater.is_git_checkout() and config.load()["check_updates"]:
+            self.sync_git_checkout()
+
+    def sync_git_checkout(self):
+        """A git checkout follows the signed release tags (no click). Turning updates off stops this too."""
+        from . import updater
+        try:
+            res = updater.sync_signed_tag(config.DATA_DIR, config.load()["port"])
+        except updater.UpdateError as e:
+            log.warning("git sync skipped: %s", e)
+            return
+        if not res:
+            return
+        self.store.event("update", f"Installing Orbi Control {res['to']}", detail=f"from {res['from']} (git sync)")
+        if self.tamper:
+            self.tamper.stopped(f"updating to {res['to']}")
+        threading.Timer(3, os._exit, (0,)).start()  # the helper restarts the app on the new code
 
     # ---- router firmware ----
     def check_firmware(self) -> dict:
