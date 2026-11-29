@@ -125,7 +125,9 @@ def check() -> dict:
         return out
     if info:
         out.update(latest=info["version"], notes=info["notes"], tag=info["tag"], zip=info["zip"],
-                   available=parse(info["version"]) > (parse(cur) or (0, 0, 0)))
+                   # compare with what this process runs: a newer VERSION file on disk (a git pull, or an
+                   # update not yet restarted) still needs a restart to take effect
+                   available=parse(info["version"]) > (parse(RUNNING) or (0, 0, 0)))
     return out
 
 

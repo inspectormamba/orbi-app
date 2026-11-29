@@ -71,10 +71,21 @@ def test_parse_and_latest_picks_highest_tag(monkeypatch):
 
 
 def test_check_reports_available(install, monkeypatch):
-    monkeypatch.setattr(updater, "latest", lambda: {"version": "1.2.0", "tag": "v1.2.0", "notes": "x", "zip": "z"})
+    monkeypatch.setattr(updater, "RUNNING", "1.1.0")
+    monkeypatch.setattr(updater, "latest",lambda: {"version": "1.2.0", "tag": "v1.2.0", "notes": "x", "zip": "z"})
     st = updater.check()
     assert st["available"] and st["current"] == "1.1.0" and not st["git_checkout"]
     monkeypatch.setattr(updater, "latest", lambda: {"version": "1.1.0", "tag": "v1.1.0", "notes": "", "zip": "z"})
+    assert not updater.check()["available"]
+
+
+def test_check_compares_with_running_version_not_disk(install, monkeypatch):
+    # the process runs 1.1.0 but a newer VERSION (1.2.0) is already on disk: 1.2.0 still needs a restart
+    monkeypatch.setattr(updater, "RUNNING", "1.1.0")
+    monkeypatch.setattr(updater, "latest", lambda: {"version": "1.2.0", "tag": "v1.2.0", "notes": "", "zip": "z"})
+    (install[0] / "VERSION").write_text("1.2.0\n", "utf-8")
+    assert updater.check()["available"]
+    monkeypatch.setattr(updater, "RUNNING", "1.2.0")
     assert not updater.check()["available"]
 
 

@@ -987,7 +987,9 @@ function updatesCard(settings) {
     act(null, () => api("/api/settings", { method: "PATCH", body: { check_updates: e.target.checked } }), e.target.checked ? "Will check for updates" : "Updates off").catch(() => (e.target.checked = !e.target.checked)) });
   const show = (u) => {
     const body = [h("h2", {}, "Updates"), h("div", {}, `Version ${u.current}`)];
-    if (u.git_checkout) body.push(h("div", { class: "muted small" }, "This copy is a git checkout, so it updates with git pull instead."));
+    if (u.git_checkout) body.push(h("div", { class: "muted small" }, u.available
+      ? `Version ${u.latest} is available. This copy is a git checkout: run git pull if needed, then restart Orbi Control.`
+      : "This copy is a git checkout, so it updates with git pull instead."));
     else if (u.error) body.push(h("div", { class: "error-text" }, u.error));
     else if (u.available) body.push(
       h("div", { style: "font-weight:600;margin-top:6px" }, `Version ${u.latest} is available`),
@@ -995,7 +997,7 @@ function updatesCard(settings) {
       h("button", { class: "btn primary", onclick: (e) => installUpdate(e.currentTarget, u.latest) }, `Update to ${u.latest}`),
       h("div", { class: "muted small" }, "Downloads it from GitHub, checks it's signed with the project's release key, restarts Orbi Control (about a minute, and you'll need to sign in again), and puts the current version back automatically if the new one doesn't start."));
     else if (u.latest) body.push(h("div", { class: "muted small" }, `You're up to date${u.checked ? ` (checked ${ago(u.checked)})` : ""}.`));
-    body.push(h("button", { class: "btn", onclick: (e) => act(e.currentTarget, () => api("/api/update/check", { body: {} })).then(show) }, "Check now"),
+    body.push(h("button", { class: "btn", onclick: (e) => act(e.currentTarget, () => api("/api/update/check", { body: {} }), "Checked for updates").then(show) }, "Check now"),
       h("label", { class: "switch" }, "Allow updates (checks GitHub twice a day; installing always needs a click)", auto));
     fill(card, ...body);
   };
