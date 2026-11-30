@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. The same notes appear in the app under More → Updates.
 
+## 1.3.3 (2026-11-30)
+
+Watches the router's static routes (the WARP block depends on them) and alerts if one is removed, switched off or pointed somewhere else. Flags a smart-home device on the main Wi-Fi, or a computer or phone on the IoT Wi-Fi, once per device. A new private address that matches exactly one offline device (same maker and model) is held with that device's profile. The weekly family report now arrives on the phone with the summaries.
+
 ## 1.3.2 (2026-11-29)
 
 Git copies now keep up with releases by themselves. A copy cloned with git (this PC and the Mac) checks about twice a day for a newer signed release, checks it against the release key, and installs it and restarts. Turning updates off stops it. A copy with local changes is left alone.
