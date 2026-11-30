@@ -474,6 +474,7 @@ class Monitor:
         self._watch_clones(devices)
         self._watch_rooms(devices)
         self._watch_networks()
+        self._watch_placement()
         self._restart_followup(devices)
         self._verify_blocks(devices)
 
@@ -997,6 +998,15 @@ class Monitor:
         named = self.store.q("SELECT router_name, profile_id FROM devices WHERE mac != ? AND router_name != ''", (mac,))
         pid = parental.name_match_profile(d["name"], named)
         private = " (private address)" if parental.is_randomized_mac(mac) else ""
+        if pid is None and parental.is_randomized_mac(mac):
+            # No name match: the same maker and model as exactly one device that's offline (a phone's private address
+            # changed, but it's still that phone) is the same kind of evidence, and is held the same way.
+            known = []
+            for row in self.store.q("SELECT mac, profile_id, online, snapshot FROM devices WHERE mac != ?", (mac,)):
+                snap = json.loads(row["snapshot"] or "{}")
+                known.append({"profile_id": row["profile_id"], "online": row["online"],
+                              "brand": snap.get("brand", ""), "model": snap.get("model", "")})
+            pid = parental.fingerprint_match_profile({"brand": d.get("brand", ""), "model": d.get("model", "")}, known)
         # Muted MACs are still recorded as events (audit trail is kept) but raise no notification.
         muted = norm_mac(mac) in {norm_mac(m) for m in settings.get("mute_new_device_macs", [])}
         if pid is not None and mac not in self.protected:
@@ -1546,10 +1556,46 @@ class Monitor:
             return
         with self.ui_factory() as ui:
             services, sites = ui.read_block_services(), ui.read_block_sites()
+            try:
+                routes = ui.read_static_routes()
+            except Exception as e:  # a page that won't load must not stop the block-list checks
+                log.warning("static routes not read: %s", e)
+                routes = []
         if self.advanced["data"]:
             self.advanced["data"].update(block_services=services, block_sites=sites)
         self._watch_block_sites(sites)
         self._watch_block_services(services)
+        self._watch_static_routes(routes)
+
+    def _watch_static_routes(self, routes: list[dict]):
+        """Alerts when a static route is removed, deactivated, or re-pointed, or a new one appears. The WARP block
+        depends on its routes, so a removed route is an error. An empty read means the page didn't load: no change."""
+        if not routes:
+            return
+        before = self.store.get("static_routes_last")
+        self.store.put("static_routes_last", routes)
+        if not before:
+            return
+        prev = {r["name"]: r for r in before}
+        cur = {r["name"]: r for r in routes}
+        found, severity = [], "warn"
+        for name, r in prev.items():
+            c = cur.get(name)
+            if c is None:
+                found.append(f"\"{name}\" removed ({r['dest']} via {r['gateway']})")
+                severity = "error"
+            elif c["active"] != r["active"] or c["dest"] != r["dest"] or c["gateway"] != r["gateway"]:
+                found.append(f"\"{name}\" changed: {r['dest']} via {r['gateway']} "
+                             f"({'on' if r['active'] else 'off'}) is now {c['dest']} via {c['gateway']} ({'on' if c['active'] else 'off'})")
+                if not c["active"] or c["gateway"] != r["gateway"]:
+                    severity = "error"
+        for name in cur.keys() - prev.keys():
+            found.append(f"\"{name}\" added ({cur[name]['dest']} via {cur[name]['gateway']})")
+        if not found:
+            return
+        detail = "; ".join(found)
+        self.store.event("routes", "Static routes changed on the router", severity=severity, detail=detail)
+        self.notify("Router static routes changed", detail[:300])
 
     # ---- connection to the router ----
     def check_link(self, error: str | None):
@@ -1966,7 +2012,9 @@ class Monitor:
         if line := self.unrestricted_review(now):
             out.append({"profile": None, "summary": line})
         if out:
-            self.notify("Weekly reports", "See Family for what was blocked this week")
+            # the summaries themselves go to the phone, so the week is readable without opening the app
+            body = "\n".join(f"{o['profile'] or 'Devices with no limits'}: {o['summary']}" for o in out)
+            self.notify("Weekly family report", body[:1500])
         return out
 
     def unrestricted_review(self, now=None) -> str:
@@ -2039,6 +2087,23 @@ class Monitor:
                                     f"if it shouldn't be there, change the {label} password.")
             self.notify(f"Device on the {label}", f"{name} ({p['name']}) joined the {label}")
         self.store.put("device_networks", seen)
+
+    def _watch_placement(self):
+        """Once per device: a smart-home device on the main Wi-Fi, or a computer or phone on the IoT Wi-Fi."""
+        from . import placement
+        names = self.wifi_names()
+        alerted = self.store.get("placement_alerted", {})
+        for d in self.store.q("SELECT * FROM devices WHERE online=1"):
+            snap = json.loads(d["snapshot"] or "{}")
+            why = placement.issue(snap.get("brand", ""), snap.get("category", ""), network_of(snap, names))
+            if not why or alerted.get(d["mac"]) == why or d["mac"] in self.protected_macs():
+                continue
+            alerted[d["mac"]] = why
+            name = d["alias"] or d["router_name"] or d["model"] or d["mac"]
+            self.store.event("placement", f"{name} is on the wrong Wi-Fi", severity="warn", mac=d["mac"],
+                             detail=f"{why[0].upper()}{why[1:]}. Move it to the right network, or mark it protected if that's deliberate.")
+            self.notify("Device on the wrong Wi-Fi", f"{name}: {why}")
+        self.store.put("placement_alerted", alerted)
 
     def check_updates(self, force: bool = False) -> dict:
         from . import updater

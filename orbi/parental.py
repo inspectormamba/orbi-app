@@ -151,6 +151,20 @@ def name_match_profile(name: str, named_devices: list[dict]):
     return None
 
 
+def fingerprint_match_profile(new: dict, known: list[dict]):
+    """Profile for a new private address whose fingerprint (maker + model the router reports) matches exactly one
+    known device that's offline now. Two identical phones, or a generic model name, never match."""
+    model = (new.get("model") or "").strip().lower()
+    brand = (new.get("brand") or "").strip().lower()
+    if len(model) < 4 or model in GENERIC_NAMES or not brand:
+        return None
+    cands = [k for k in known if not k.get("online") and (k.get("model") or "").strip().lower() == model
+             and (k.get("brand") or "").strip().lower() == brand]
+    if len(cands) == 1 and cands[0].get("profile_id") is not None:
+        return cands[0]["profile_id"]
+    return None
+
+
 def is_randomized_mac(mac: str) -> bool:
     """Locally administered MACs (2nd hex digit 2, 6, A or E) are phones' 'private Wi-Fi addresses'."""
     try:

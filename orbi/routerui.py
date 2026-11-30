@@ -420,6 +420,10 @@ class RouterUI:
                 out.append({"name": cells[1], "external_port": cells[2], "internal_port": cells[3], "ip": cells[-1]})
         return out
 
+    def read_static_routes(self) -> list[dict]:
+        """Static routes (STR_routes.htm), read-only. Empty when the page didn't load."""
+        return parse_static_routes(self.rows("STR_routes.htm"))
+
     def set_upnp(self, enabled: bool) -> bool:
         self.open("UPNP_upnp.htm", settle=2)
         if self.d.execute_script("return document.getElementById('upnp').checked") != enabled:
@@ -585,6 +589,17 @@ return out;"""
         want_all_day = start == end == "00:00"
         if got["days"] != "".join(sorted(set(days))) or got["all_day"] != want_all_day or                 (not want_all_day and (got["start"], got["end"]) != (start, end)):
             raise RouterUIError(f"Schedule change didn't stick (router shows {got})")
+
+
+def parse_static_routes(rows: list[list[str]]) -> list[dict]:
+    """Rows look like ['1', 'Yes', 'WARP-ingress-192', '162.159.192.0', '192.168.1.253'] (number, active, name, destination, gateway)."""
+    out = []
+    for cells in rows:
+        cells = [c.strip() for c in cells if c and c.strip()]
+        if (len(cells) >= 5 and cells[0].isdigit() and cells[1] in ("Yes", "No")
+                and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", cells[3]) and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", cells[4])):
+            out.append({"index": int(cells[0]), "active": cells[1] == "Yes", "name": cells[2], "dest": cells[3], "gateway": cells[4]})
+    return out
 
 
 def parse_rule_rows(rows: list[list[str]]) -> list[dict]:

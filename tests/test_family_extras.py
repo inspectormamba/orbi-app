@@ -251,3 +251,16 @@ def test_every_api_endpoint_requires_sign_in(client):
 def re_sub_params(path: str) -> str:
     import re
     return re.sub(r"\{(\w+)\}", lambda m: {"pid": "1", "index": "0", "rid": "1"}.get(m.group(1), "x"), path)
+
+
+def test_weekly_report_summaries_go_to_the_phone(monitor, monkeypatch):
+    monitor.scan()
+    pid = monitor.store.x("INSERT INTO profiles(name, created) VALUES('Kid', 0)")
+    monitor.store.x("INSERT INTO rules(profile_id,label,days,start,end,enabled) VALUES(?,?,?,?,?,1)", (pid, "Bedtime", "0123456", "21:00", "07:00"))
+    monitor.store.x("UPDATE devices SET profile_id=? WHERE mac='AA:00:00:00:00:01'", (pid,))
+    _ingest(monitor.store, LOG)
+    sent = []
+    monkeypatch.setattr(monitor, "notify", lambda title, message: sent.append((title, message)))
+    monitor.weekly_reports(datetime(2026, 10, 11, 18, 30))
+    assert sent and sent[0][0] == "Weekly family report"
+    assert "Kid: " in sent[0][1] and "chatgpt 2" in sent[0][1]  # the actual summary, not just "see the app"
